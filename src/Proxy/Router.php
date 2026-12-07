@@ -27,6 +27,12 @@ class Router {
 	private const TIMEOUT = 15;
 
 	/**
+	 * Path segment the proxy rewrite rule serves. The unprefixed-auth
+	 * redirect targets the same segment, so the two can't drift apart.
+	 */
+	private const PREFIX = 'sesamy';
+
+	/**
 	 * Initialize the module.
 	 *
 	 * @return self
@@ -64,7 +70,7 @@ class Router {
 		add_rewrite_tag( '%sesamy_proxy_type%', '([^&]+)' );
 		add_rewrite_tag( '%sesamy_proxy_path%', '(.+)' );
 		add_rewrite_rule(
-			'^sesamy/(api|auth)/(.+)$',
+			'^' . self::PREFIX . '/(api|auth)/(.+)$',
 			'index.php?sesamy_proxy_type=$matches[1]&sesamy_proxy_path=$matches[2]',
 			'top'
 		);
@@ -221,15 +227,10 @@ class Router {
 			return null;
 		}
 
-		$routing = get_option( 'sesamy_routing', [] );
-		$prefix  = trim( is_array( $routing ) && ! empty( $routing['proxy_base_path'] ) ? (string) $routing['proxy_base_path'] : '/sesamy', '/' );
-		if ( '' === $prefix ) {
-			// A root prefix would redirect `/auth/*` to itself.
-			return null;
-		}
-
+		// Target the prefix register_rewrites() serves, not `proxy_base_path`:
+		// any other prefix would miss the proxy route and 404.
 		$query = (string) wp_parse_url( $uri, PHP_URL_QUERY );
-		return home_url( '/' . $prefix . '/auth/' . $m[1] . ( '' !== $query ? '?' . $query : '' ) );
+		return home_url( '/' . self::PREFIX . '/auth/' . $m[1] . ( '' !== $query ? '?' . $query : '' ) );
 	}
 
 	/**

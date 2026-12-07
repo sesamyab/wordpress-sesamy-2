@@ -138,18 +138,24 @@ class RouterTest extends TestCase {
 		$this->assertSame( 'https://example.com/sesamy/auth/acme/callback', $this->redirectTarget( '/auth/acme/callback' ) );
 	}
 
-	public function test_redirect_uses_configured_proxy_base_path() {
+	public function test_redirect_target_matches_the_registered_proxy_rewrite() {
 		$this->mockRedirectEnv();
 		$this->routing = [ 'proxy_base_path' => '/custom/' ];
+		$regex         = null;
+		WP_Mock::userFunction( 'add_rewrite_tag' );
+		WP_Mock::userFunction(
+			'add_rewrite_rule',
+			[
+				'return' => function ( $rule ) use ( &$regex ) {
+					$regex = $rule;
+				},
+			]
+		);
+		( new Router() )->register_rewrites();
 
-		$this->assertSame( 'https://example.com/custom/auth/acme/login?a=1', $this->redirectTarget( '/auth/acme/login?a=1' ) );
-	}
+		$path = ltrim( (string) parse_url( $this->redirectTarget( '/auth/acme/callback?code=x' ), PHP_URL_PATH ), '/' );
 
-	public function test_redirect_skips_root_proxy_base_path() {
-		$this->mockRedirectEnv();
-		$this->routing = [ 'proxy_base_path' => '/' ];
-
-		$this->assertNull( $this->redirectTarget( '/auth/acme/login' ) );
+		$this->assertMatchesRegularExpression( '#' . $regex . '#', $path );
 	}
 
 	public function test_redirect_ignores_non_auth_paths() {
