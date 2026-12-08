@@ -16,8 +16,8 @@
  * Vendor scope is inferred from the management token's `vendor_id` claim —
  * there's no path param for vendor and a token can only manage domains
  * under its own vendor. Requires the `domains:read` and `domains:write`
- * scopes on the access token; both are claimed at DCR time
- * (`AuthHeroClient::register`).
+ * scopes on the access token; both are in `AuthHeroClient::SCOPE`, which
+ * `ConnectFlow::handle_connect_start` pins on the Initial Access Token.
  *
  * Mode selection: always registers a pinned `signingKeyPem`. The plugin owns
  * the key lifecycle — `Capsule\Service` generates one static ES256 keypair
