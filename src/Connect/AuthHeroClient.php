@@ -21,6 +21,21 @@ class AuthHeroClient {
 	private const TIMEOUT = 10;
 
 	/**
+	 * API the registered client is granted access to.
+	 */
+	public const AUDIENCE = 'urn:sesamy';
+
+	/**
+	 * Scopes the registered client is granted on `AUDIENCE`.
+	 *
+	 * `domains:read` / `domains:write` are required for the
+	 * publisher-registration flow at `/management/domains/*`. Installs that
+	 * connected before they were added need to disconnect/reconnect to re-run
+	 * DCR with the expanded scope set.
+	 */
+	public const SCOPE = 'paywalls:read products:read domains:read domains:write';
+
+	/**
 	 * Redeem an Initial Access Token at `/oidc/register` and receive
 	 * `client_id` + `client_secret` (and registration management credentials
 	 * if the AuthHero deployment implements RFC 7592).
@@ -29,6 +44,9 @@ class AuthHeroClient {
 	 * `connect/start` returns `authhero_tenant` alongside the IAT. AuthHero's
 	 * `/oidc/register` resolves the tenant from a `tenant-id` request header,
 	 * so we forward it when present.
+	 *
+	 * The client's API grant (`AUDIENCE` + `SCOPE`) is pinned on the IAT at
+	 * `connect/start`, so the registration body carries neither.
 	 *
 	 * @param string $iat         Initial Access Token from `connect/start`.
 	 * @param string $client_name Human-readable name shown in AuthHero admin.
@@ -41,14 +59,9 @@ class AuthHeroClient {
 				'client_id'   => 'dcr',
 				'client_name' => $client_name,
 				'grant_types' => [ 'client_credentials' ],
-				'audience'    => 'urn:sesamy',
-				// `domains:read` / `domains:write` are required for the
-				// publisher-registration flow at `/management/domains/*`. New
-				// installs get them on first connect; existing installs need
-				// to disconnect/reconnect to re-run DCR with the expanded
-				// scope set (the access token cached today won't carry the
-				// new claims either way).
-				'scope'       => 'paywalls:read products:read domains:read domains:write',
+				// No `audience` / `scope`: AuthHero only accepts them when the
+				// IAT pins them, and provisions the client grant from the IAT.
+				// They are requested on `connect/start` instead (ConnectFlow).
 			]
 		);
 		if ( false === $body ) {

@@ -102,6 +102,10 @@ class ConnectFlow {
 				'return_to'        => $return_to,
 				'state'            => $state,
 				'tenant_id'        => 'sesamy',
+				// Pinned on the Initial Access Token; `/oidc/register`
+				// refuses them in the registration body.
+				'audience'         => AuthHeroClient::AUDIENCE,
+				'scope'            => AuthHeroClient::SCOPE,
 			],
 			'',
 			'&',
