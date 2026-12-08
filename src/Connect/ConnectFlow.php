@@ -206,8 +206,7 @@ class ConnectFlow {
 			update_option(
 				'sesamy_routing',
 				[
-					'mode'            => 'wordpress_proxy',
-					'proxy_base_path' => '/sesamy',
+					'mode' => 'wordpress_proxy',
 				],
 				false
 			);

@@ -114,8 +114,52 @@ class RouterTest extends TestCase {
 				'return' => [ 'use_first_party_proxy' => $proxy ],
 			]
 		);
-		WP_Mock::userFunction( 'wp_parse_url', [ 'return' => fn( $url, $component = -1 ) => parse_url( $url, $component ) ] );
+		WP_Mock::userFunction( 'wp_parse_url', [ 'return' => fn( $url, $component = -1 ) => self::wpParseUrl( $url, $component ) ] );
 		WP_Mock::userFunction( 'home_url', [ 'return' => fn( $path = '' ) => 'https://example.com/' . ltrim( $path, '/' ) ] );
+	}
+
+	/**
+	 * Test double for wp_parse_url() that mirrors core's handling of
+	 * relative URLs: core prepends a placeholder scheme and host before
+	 * calling parse_url(), so e.g. `/auth/acme:80` parses as a path instead
+	 * of failing the way plain parse_url() does.
+	 *
+	 * @param string $url       URL to parse.
+	 * @param int    $component PHP_URL_* constant, or -1 for all parts.
+	 * @return mixed
+	 */
+	public static function wpParseUrl( $url, $component = -1 ) {
+		$url      = (string) $url;
+		$to_unset = [];
+		if ( str_starts_with( $url, '//' ) ) {
+			$to_unset[] = 'scheme';
+			$url        = 'placeholder:' . $url;
+		} elseif ( str_starts_with( $url, '/' ) ) {
+			$to_unset[] = 'scheme';
+			$to_unset[] = 'host';
+			$url        = 'placeholder://placeholder' . $url;
+		}
+		$parts = parse_url( $url ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- test double for wp_parse_url itself.
+		if ( false === $parts ) {
+			return false;
+		}
+		foreach ( $to_unset as $key ) {
+			unset( $parts[ $key ] );
+		}
+		if ( -1 === $component ) {
+			return $parts;
+		}
+		$keys = [
+			PHP_URL_SCHEME   => 'scheme',
+			PHP_URL_HOST     => 'host',
+			PHP_URL_PORT     => 'port',
+			PHP_URL_USER     => 'user',
+			PHP_URL_PASS     => 'pass',
+			PHP_URL_PATH     => 'path',
+			PHP_URL_QUERY    => 'query',
+			PHP_URL_FRAGMENT => 'fragment',
+		];
+		return $parts[ $keys[ $component ] ] ?? null;
 	}
 
 	private function redirectTarget( $uri ) {
@@ -156,6 +200,27 @@ class RouterTest extends TestCase {
 		$path = ltrim( (string) parse_url( $this->redirectTarget( '/auth/acme/callback?code=x' ), PHP_URL_PATH ), '/' );
 
 		$this->assertMatchesRegularExpression( '#' . $regex . '#', $path );
+	}
+
+	/**
+	 * Plain parse_url() returns false for this URI; wp_parse_url() parses it
+	 * as a path, so WordPress does redirect it.
+	 */
+	public function test_redirect_handles_a_colon_in_the_last_segment() {
+		$this->mockRedirectEnv();
+
+		$this->assertSame( 'https://example.com/sesamy/auth/acme:80', $this->redirectTarget( '/auth/acme:80' ) );
+	}
+
+	public function test_forwarded_prefix_is_the_proxy_prefix() {
+		$this->mockVendor( 'acme' );
+		// A stale stored `proxy_base_path` no longer moves the prefix: the
+		// rewrite rule only serves `/sesamy`.
+		$this->routing = [ 'proxy_base_path' => '/custom' ];
+
+		$headers = $this->collectHeaders();
+
+		$this->assertSame( '/sesamy', $headers['X-Forwarded-Prefix'] );
 	}
 
 	public function test_redirect_ignores_non_auth_paths() {

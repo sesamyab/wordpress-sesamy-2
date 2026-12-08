@@ -7,6 +7,7 @@
 
 namespace SesamyPlugin\Core;
 
+use SesamyPlugin\Proxy\Router;
 use function SesamyPlugin\Helpers\get_enabled_post_types;
 use function SesamyPlugin\Helpers\get_sesamy_environment;
 use function SesamyPlugin\Helpers\get_sesamy_routing_mode;
@@ -220,11 +221,7 @@ class Assets {
 		$config['analytics'] = [ 'environment' => $env ];
 
 		if ( 'wordpress_proxy' === get_sesamy_routing_mode() ) {
-			$routing                   = get_option( 'sesamy_routing', [] );
-			$proxy_base                = rtrim(
-				home_url( is_array( $routing ) && ! empty( $routing['proxy_base_path'] ) ? (string) $routing['proxy_base_path'] : '/sesamy' ),
-				'/'
-			);
+			$proxy_base                = rtrim( home_url( '/' . Router::PREFIX ), '/' );
 			$config['apiBaseUrl']      = $proxy_base;
 			$config['api']['endpoint'] = $proxy_base . '/api';
 			$config['auth']           += [

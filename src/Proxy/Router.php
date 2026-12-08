@@ -27,10 +27,12 @@ class Router {
 	private const TIMEOUT = 15;
 
 	/**
-	 * Path segment the proxy rewrite rule serves. The unprefixed-auth
-	 * redirect targets the same segment, so the two can't drift apart.
+	 * Path segment the proxy is served under (`/sesamy/api/*`,
+	 * `/sesamy/auth/*`). The rewrite rule, the unprefixed-auth redirect,
+	 * `X-Forwarded-Prefix`, sesamy-js' base URLs and `sesamy_url()` all use
+	 * it, so they can't drift apart. It is deliberately not configurable.
 	 */
-	private const PREFIX = 'sesamy';
+	public const PREFIX = 'sesamy';
 
 	/**
 	 * Initialize the module.
@@ -203,16 +205,22 @@ class Router {
 		if ( null === $target ) {
 			return;
 		}
-		wp_safe_redirect( $target, 302 );
+		// 307, not 302: a 302 turns a POST (e.g. a `form_post` callback)
+		// into a GET and drops its body.
+		wp_safe_redirect( $target, 307 );
 		exit;
 	}
 
 	/**
 	 * Build the prefixed redirect target for a bare `/auth/*` request URI.
 	 *
-	 * The query string is carried over byte-for-byte so percent-encoded
-	 * values survive. The target is always built with home_url(), so the
-	 * request path and query can only land on the site's own host.
+	 * The query string is copied over unchanged, so percent-encoded values
+	 * survive here. `wp_safe_redirect()` then runs `wp_sanitize_redirect()`,
+	 * which still strips encoded CR/LF and unencoded characters outside its
+	 * allowlist (such as `|`, `{`, `}`); browsers percent-encode those, so
+	 * normal links are unaffected. The target is always built with
+	 * home_url(), so the request path and query can only land on the site's
+	 * own host.
 	 *
 	 * @param string $uri Raw request URI (path plus optional query).
 	 * @return string|null Absolute target URL, or null when no redirect applies.
@@ -227,8 +235,6 @@ class Router {
 			return null;
 		}
 
-		// Target the prefix register_rewrites() serves, not `proxy_base_path`:
-		// any other prefix would miss the proxy route and 404.
 		$query = (string) wp_parse_url( $uri, PHP_URL_QUERY );
 		return home_url( '/' . self::PREFIX . '/auth/' . $m[1] . ( '' !== $query ? '?' . $query : '' ) );
 	}
@@ -313,9 +319,7 @@ class Router {
 		// the prefix included. Standard reverse-proxy convention used by
 		// nginx, traefik, etc. — upstream that honours it skips the
 		// `/auth/*` → `/sesamy/auth/*` redirect we install separately.
-		$routing                   = get_option( 'sesamy_routing', [] );
-		$proxy_prefix              = is_array( $routing ) && ! empty( $routing['proxy_base_path'] ) ? (string) $routing['proxy_base_path'] : '/sesamy';
-		$out['X-Forwarded-Prefix'] = '/' . trim( $proxy_prefix, '/' );
+		$out['X-Forwarded-Prefix'] = '/' . self::PREFIX;
 
 		return $out;
 	}
