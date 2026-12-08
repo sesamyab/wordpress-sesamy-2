@@ -332,8 +332,7 @@ function sesamy_url( $path, $type = 'api', $direct = false ) {
 	$mode          = get_sesamy_routing_mode();
 
 	if ( ! $direct && 'wordpress_proxy' === $mode && in_array( $type, $proxied_types, true ) ) {
-		$routing    = get_option( 'sesamy_routing', [] );
-		$proxy_base = rtrim( home_url( $routing['proxy_base_path'] ?? '/sesamy' ), '/' );
+		$proxy_base = rtrim( home_url( '/' . \SesamyPlugin\Proxy\Router::PREFIX ), '/' );
 		return $proxy_base . '/' . $type . '/' . ltrim( (string) $path, '/' );
 	}
 

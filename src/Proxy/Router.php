@@ -27,6 +27,14 @@ class Router {
 	private const TIMEOUT = 15;
 
 	/**
+	 * Path segment the proxy is served under (`/sesamy/api/*`,
+	 * `/sesamy/auth/*`). The rewrite rule, the unprefixed-auth redirect,
+	 * `X-Forwarded-Prefix`, sesamy-js' base URLs and `sesamy_url()` all use
+	 * it, so they can't drift apart. It is deliberately not configurable.
+	 */
+	public const PREFIX = 'sesamy';
+
+	/**
 	 * Initialize the module.
 	 *
 	 * @return self
@@ -64,7 +72,7 @@ class Router {
 		add_rewrite_tag( '%sesamy_proxy_type%', '([^&]+)' );
 		add_rewrite_tag( '%sesamy_proxy_path%', '(.+)' );
 		add_rewrite_rule(
-			'^sesamy/(api|auth)/(.+)$',
+			'^' . self::PREFIX . '/(api|auth)/(.+)$',
 			'index.php?sesamy_proxy_type=$matches[1]&sesamy_proxy_path=$matches[2]',
 			'top'
 		);
@@ -188,18 +196,47 @@ class Router {
 		if ( 'wordpress_proxy' !== get_sesamy_routing_mode() ) {
 			return;
 		}
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) ) : '';
-		if ( '' === $uri ) {
+		// Read the URI raw: sanitize_text_field() strips %-octets, which would
+		// mangle encoded query values such as `login_hint=a%40b.com`. The
+		// value is validated in unprefixed_auth_redirect_target() instead.
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+		$uri    = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
+		$target = $this->unprefixed_auth_redirect_target( $uri );
+		if ( null === $target ) {
 			return;
+		}
+		// 307, not 302: a 302 turns a POST (e.g. a `form_post` callback)
+		// into a GET and drops its body.
+		wp_safe_redirect( $target, 307 );
+		exit;
+	}
+
+	/**
+	 * Build the prefixed redirect target for a bare `/auth/*` request URI.
+	 *
+	 * The query string is copied over unchanged, so percent-encoded values
+	 * survive here. `wp_safe_redirect()` then runs `wp_sanitize_redirect()`,
+	 * which still strips encoded CR/LF and unencoded characters outside its
+	 * allowlist (such as `|`, `{`, `}`); browsers percent-encode those, so
+	 * normal links are unaffected. The target is always built with
+	 * home_url(), so the request path and query can only land on the site's
+	 * own host.
+	 *
+	 * @param string $uri Raw request URI (path plus optional query).
+	 * @return string|null Absolute target URL, or null when no redirect applies.
+	 */
+	private function unprefixed_auth_redirect_target( $uri ) {
+		// Refuse control characters outright (CRLF header injection etc.).
+		if ( '' === $uri || 1 === preg_match( '/[\x00-\x1F\x7F]/', $uri ) ) {
+			return null;
 		}
 		$path = (string) wp_parse_url( $uri, PHP_URL_PATH );
 		if ( 1 !== preg_match( '#^/auth/(.+)$#', $path, $m ) ) {
-			return;
+			return null;
 		}
-		$query  = (string) wp_parse_url( $uri, PHP_URL_QUERY );
-		$target = home_url( '/sesamy/auth/' . $m[1] . ( '' !== $query ? '?' . $query : '' ) );
-		wp_safe_redirect( $target, 302 );
-		exit;
+
+		$query = (string) wp_parse_url( $uri, PHP_URL_QUERY );
+		return home_url( '/' . self::PREFIX . '/auth/' . $m[1] . ( '' !== $query ? '?' . $query : '' ) );
 	}
 
 	/**
@@ -282,9 +319,7 @@ class Router {
 		// the prefix included. Standard reverse-proxy convention used by
 		// nginx, traefik, etc. — upstream that honours it skips the
 		// `/auth/*` → `/sesamy/auth/*` redirect we install separately.
-		$routing                   = get_option( 'sesamy_routing', [] );
-		$proxy_prefix              = is_array( $routing ) && ! empty( $routing['proxy_base_path'] ) ? (string) $routing['proxy_base_path'] : '/sesamy';
-		$out['X-Forwarded-Prefix'] = '/' . trim( $proxy_prefix, '/' );
+		$out['X-Forwarded-Prefix'] = '/' . self::PREFIX;
 
 		return $out;
 	}
